@@ -7,7 +7,7 @@ FastAPI application configuration, middleware, CORS, and route registration.
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, Request, status, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -22,6 +22,10 @@ from app.api.family import router as family_router
 from app.api.reports import router as ai_reports_router
 from app.api.consultation import router as consultation_router
 from app.api.diseases import router as diseases_router
+from app.api.translate import router as translate_router
+from app.api.readings import router as readings_router
+from app.api.places import router as places_router
+from app.api.triage import router as triage_router
 
 from app.core.config import settings
 from app.core.security import (
@@ -151,6 +155,19 @@ async def validation_exception_handler(
     )
 
 
+@app.exception_handler(HTTPException)
+async def http_exception_handler(
+    request: Request,
+    exc: HTTPException,
+):
+    """Pass through HTTP exceptions with their specified status code and message."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail},
+        headers=exc.headers,
+    )
+
+
 @app.exception_handler(Exception)
 async def generic_exception_handler(
     request: Request,
@@ -185,20 +202,39 @@ app.include_router(qr_router)
 app.include_router(ai_reports_router)
 app.include_router(consultation_router)
 app.include_router(diseases_router)
+app.include_router(translate_router)
+app.include_router(readings_router)
+app.include_router(places_router)
+app.include_router(triage_router)
 
 
 # Wrap the complete FastAPI application so CORS headers
 # are also applied to error responses.
 
+cors_origins = list({
+    settings.FRONTEND_URL,
+    "https://p1-bio-trajectory-nu.vercel.app",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+} | set(settings.ALLOWED_ORIGINS))
+
 app = CORSMiddleware(
     app=app,
-    allow_origins=[
-        "https://p1-bio-trajectory-nu.vercel.app",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=cors_origins,
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
     max_age=600,
 )
+
+# AWS Lambda Handler (Amazon API Gateway / AWS Lambda Serverless execution)
+try:
+    from mangum import Mangum
+    handler = Mangum(app, lifespan="off")
+except ImportError:
+    handler = None
