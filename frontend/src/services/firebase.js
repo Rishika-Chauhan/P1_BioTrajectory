@@ -161,7 +161,7 @@ class FirebaseServiceAdapter {
   // Register a new user
   // -----------------------------------------------
 
-  async signUp(email, password, displayName) {
+  async signUp(email, password, displayName,sendVerification = true) {
     const firebaseAuth = this.requireFirebase();
 
     const cleanEmail = email.trim().toLowerCase();
@@ -184,7 +184,9 @@ class FirebaseServiceAdapter {
       }
 
       try {
-        await sendEmailVerification(credential.user);
+        if (sendVerification) {
+          await sendEmailVerification(credential.user);
+        }
       } catch (error) {
         console.warn(
           '[BioTrajectory] Verification email notice:',

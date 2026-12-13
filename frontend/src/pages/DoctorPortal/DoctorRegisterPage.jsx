@@ -24,12 +24,6 @@ import {
 import { FirebaseService, auth } from '../../services/firebase';
 import { doctorApi } from '../../services/doctorApi';
 
-// Development-only email verification bypass.
-// This is disabled automatically in production builds.
-const DEV_EMAIL_VERIFICATION_BYPASS =
-  import.meta.env.DEV &&
-  import.meta.env.VITE_SKIP_DOCTOR_EMAIL_VERIFICATION === 'true';
-
 const SPECIALIZATIONS = [
   'Cardiology & Cardiovascular',
   'Nephrology & Kidney Health',
@@ -48,9 +42,9 @@ const SPECIALIZATIONS = [
 export default function DoctorRegisterPage() {
   const navigate = useNavigate();
 
+  // 1 = Account, 2 = Medical credentials, 3 = Submitted
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
-  const [checkingVerification, setCheckingVerification] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   const [error, setError] = useState('');
@@ -112,6 +106,7 @@ export default function DoctorRegisterPage() {
   };
 
   // STEP 1: Create Firebase account.
+  // Email verification is not required for doctor registration.
   const handleCreateAccount = async (event) => {
     event.preventDefault();
 
@@ -131,13 +126,12 @@ export default function DoctorRegisterPage() {
       await FirebaseService.signUp(
         account.email,
         account.password,
-        account.fullName
+        account.fullName,
+        false
       );
 
       setSuccess(
-        DEV_EMAIL_VERIFICATION_BYPASS
-          ? 'Account created successfully. You can continue with development email verification bypass enabled.'
-          : 'Account created. A verification email has been sent to your email address.'
+        'Account created successfully. You can now submit your medical credentials for administrator review.'
       );
 
       setStep(2);
@@ -167,65 +161,7 @@ export default function DoctorRegisterPage() {
     }
   };
 
-  // STEP 2: Verify email or continue using development bypass.
-  const handleCheckVerification = async () => {
-    setError('');
-    setSuccess('');
-    setCheckingVerification(true);
-
-    try {
-      if (DEV_EMAIL_VERIFICATION_BYPASS) {
-        setSuccess(
-          'Development mode: email verification skipped. Medical credentials still require admin review.'
-        );
-
-        setStep(3);
-        return;
-      }
-
-      const result = await FirebaseService.reloadCurrentUser();
-
-      if (!result.emailVerified) {
-        setError(
-          'Your email is not verified yet. Open the verification link in your inbox, then try again.'
-        );
-
-        return;
-      }
-
-      setSuccess('Email verified successfully.');
-      setStep(3);
-
-    } catch (err) {
-      console.error('Email verification check failed:', err);
-
-      setError(
-        err.message || 'Could not verify your email.'
-      );
-
-    } finally {
-      setCheckingVerification(false);
-    }
-  };
-
-  // Resend Firebase verification email.
-  const handleResendVerification = async () => {
-    setError('');
-    setSuccess('');
-
-    try {
-      await FirebaseService.sendVerificationEmail();
-
-      setSuccess('A new verification email has been sent.');
-
-    } catch (err) {
-      setError(
-        err.message || 'Could not resend verification email.'
-      );
-    }
-  };
-
-  // STEP 3: Submit medical application to backend.
+  // STEP 2: Submit medical application to backend.
   const handleSubmitApplication = async (event) => {
     event.preventDefault();
 
@@ -234,16 +170,6 @@ export default function DoctorRegisterPage() {
 
     if (!auth?.currentUser) {
       setError('Your session has expired. Please sign in again.');
-      return;
-    }
-
-    // Email verification is bypassed only in local development.
-    if (
-      !auth.currentUser.emailVerified &&
-      !DEV_EMAIL_VERIFICATION_BYPASS
-    ) {
-      setError('Please verify your email before submitting.');
-      setStep(2);
       return;
     }
 
@@ -286,7 +212,7 @@ export default function DoctorRegisterPage() {
         response.message || 'Application submitted successfully.'
       );
 
-      setStep(4);
+      setStep(3);
 
     } catch (err) {
       console.error('Doctor application submission failed:', err);
@@ -315,7 +241,7 @@ export default function DoctorRegisterPage() {
         <button
           type="button"
           onClick={() => {
-            if (step > 1 && step < 4) {
+            if (step > 1 && step < 3) {
               setStep(step - 1);
             } else {
               navigate('/');
@@ -358,8 +284,8 @@ export default function DoctorRegisterPage() {
 
         {[
           'Account',
-          'Email verification',
-          'Medical credentials'
+          'Medical credentials',
+          'Application status'
         ].map((label, index) => (
 
           <div
@@ -417,7 +343,7 @@ export default function DoctorRegisterPage() {
               </h2>
 
               <p className="text-sm text-slate-500 mt-1">
-                Use an email address you can access.
+                Use an email address you can access. Email verification is not required.
               </p>
             </div>
 
@@ -550,9 +476,7 @@ export default function DoctorRegisterPage() {
 
               {loading
                 ? 'Creating account...'
-                : DEV_EMAIL_VERIFICATION_BYPASS
-                  ? 'Create account'
-                  : 'Create account & send verification email'
+                : 'Create account'
               }
 
             </button>
@@ -561,82 +485,8 @@ export default function DoctorRegisterPage() {
 
         )}
 
-        {/* STEP 2: EMAIL VERIFICATION */}
+        {/* STEP 2: MEDICAL CREDENTIALS */}
         {step === 2 && (
-
-          <div className="space-y-6 text-center">
-
-            <div className="mx-auto w-16 h-16 rounded-2xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center">
-              <Mail className="w-8 h-8" />
-            </div>
-
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-              Verify your email address
-            </h2>
-
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              We sent a verification link to:
-            </p>
-
-            <p className="font-bold text-cyan-600 dark:text-cyan-400">
-              {auth?.currentUser?.email || account.email}
-            </p>
-
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Open the email, click its verification link, return to this page,
-              and then check your verification status.
-            </p>
-
-            {DEV_EMAIL_VERIFICATION_BYPASS && (
-
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-sm">
-
-                Development mode: email verification is optional for local testing.
-                Admin medical credential approval is still required.
-
-              </div>
-
-            )}
-
-            <button
-              type="button"
-              onClick={handleCheckVerification}
-              disabled={checkingVerification}
-              className="w-full py-4 rounded-xl bg-cyan-500 text-slate-950 font-extrabold flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-
-              {checkingVerification
-                ? <RefreshCw className="w-5 h-5 animate-spin" />
-                : <CheckCircle2 className="w-5 h-5" />
-              }
-
-              {checkingVerification
-                ? 'Checking...'
-                : DEV_EMAIL_VERIFICATION_BYPASS
-                  ? 'Continue without email verification (development)'
-                  : 'I have verified my email'
-              }
-
-            </button>
-
-            {!DEV_EMAIL_VERIFICATION_BYPASS && (
-
-              <button
-                type="button"
-                onClick={handleResendVerification}
-                className="text-sm font-semibold text-cyan-600 dark:text-cyan-400"
-              >
-                Resend verification email
-              </button>
-
-            )}
-
-          </div>
-
-        )}
-
-        {/* STEP 3: MEDICAL CREDENTIALS */}
-        {step === 3 && (
 
           <form onSubmit={handleSubmitApplication} className="space-y-6">
 
@@ -797,8 +647,8 @@ export default function DoctorRegisterPage() {
 
         )}
 
-        {/* STEP 4: APPLICATION SUBMITTED */}
-        {step === 4 && (
+        {/* STEP 3: APPLICATION SUBMITTED */}
+        {step === 3 && (
 
           <div className="space-y-6 text-center py-4">
 
